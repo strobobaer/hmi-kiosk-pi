@@ -1,0 +1,11 @@
+[Unit]
+Description=SSH-Zugang des PDH-Terminals wiederherstellen
+RequiresMountsFor=/data
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/hmi-kiosk-helper ssh-boot
+
+[Install]
+WantedBy=multi-user.target

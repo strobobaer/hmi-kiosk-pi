@@ -47,7 +47,7 @@ func TestStartOK(t *testing.T) {
 	if !strings.Contains(body, `<form method="post" action="`+url+`/terminal/geraet">`) {
 		t.Errorf("Formular fehlt: %s", body)
 	}
-	if !strings.Contains(body, `name="secret" value="`+testSecret+`"`) || !strings.Contains(body, "Anmelden") {
+	if !strings.Contains(body, `name="secret" value="`+testSecret+`"`) || !strings.Contains(body, "Bei PDH anmelden") {
 		t.Errorf("Feld/Knopf fehlt: %s", body)
 	}
 	for k, v := range map[string]string{
@@ -66,6 +66,24 @@ func TestStartOK(t *testing.T) {
 				t.Errorf("Geheimnis im Header %s", k)
 			}
 		}
+	}
+}
+
+func TestStartManualModeWaitsForButtonAndTargetsTerminalLogin(t *testing.T) {
+	p := newFakePDH(t)
+	dir := t.TempDir()
+	url := p.hostURL()
+	if err := SaveDevice(dir, Device{DeviceID: "a1-1", Secret: testSecret, User: "Anna", URL: url}); err != nil {
+		t.Fatal(err)
+	}
+	h := StartHandler(dir, func() config.PDHCfg {
+		return config.PDHCfg{URL: url, ManualStart: true}
+	}, p.client(), nil)
+	body := startReq(t, h, "GET", "/start", "127.0.0.1:8080").Body.String()
+	if !strings.Contains(body, `<form method="post" action="`+url+`/terminal/geraet">`) ||
+		!strings.Contains(body, "Bei PDH anmelden") ||
+		strings.Contains(body, "document.forms[0].submit()") {
+		t.Fatalf("manuelle Anmeldung: %s", body)
 	}
 }
 

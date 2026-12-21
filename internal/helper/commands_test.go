@@ -197,7 +197,7 @@ func TestUnknownCommandRejected(t *testing.T) {
 
 func TestNoArgCommandsRejectArgument(t *testing.T) {
 	e := newEnv(t, "")
-	for _, c := range []string{CmdWifiOff, CmdWifiOn, CmdBtOff, CmdBtOn, CmdReboot, CmdRestartService, CmdUpdateRollback} {
+	for _, c := range []string{CmdWifiOff, CmdWifiOn, CmdBtOff, CmdBtOn, CmdReboot, CmdRestartService, CmdUpdateRollback, CmdSSHEnable, CmdSSHDisable} {
 		if err := e.srv.Dispatch(context.Background(), c, "x"); err == nil {
 			t.Errorf("%s nahm Wert an", c)
 		}

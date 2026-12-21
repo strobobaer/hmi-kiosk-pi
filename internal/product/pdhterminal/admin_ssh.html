@@ -1,0 +1,21 @@
+{{define "content"}}
+{{with .Body}}
+<section class="panel stack">
+  <h2>SSH-Zugang</h2>
+  {{if .Notice}}<p class="msg ok" role="status">{{.Notice}}</p>{{end}}
+  <p>Status: {{if .Enabled}}<strong>eingeschaltet</strong>{{else}}ausgeschaltet{{end}}</p>
+  <p>Benutzername: <code>terminal</code>. Das Passwort ist das aktuell in der Admin-Seite eingestellte Passwort. Anmeldung ist nur mit Passwort möglich; Root-Anmeldung ist gesperrt.</p>
+  <p>Der Benutzer darf mit demselben Passwort <code>sudo</code> verwenden. SSH bietet damit weitreichenden Systemzugriff. Nur in vertrauenswürdigen Netzen einschalten und Port 22 nicht aus dem Internet freigeben.</p>
+  <form method="post" action="/admin/ssh/settings" class="stack" data-confirm="{{if .Enabled}}SSH wirklich ausschalten?{{else}}SSH einschalten und Systemzugriff über das Netzwerk erlauben?{{end}}">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    {{if .Enabled}}
+    <input type="hidden" name="enabled" value="0">
+    <div class="actions"><button type="submit" class="btn danger">SSH ausschalten</button></div>
+    {{else}}
+    <input type="hidden" name="enabled" value="1">
+    <div class="actions"><button type="submit" class="btn primary">SSH einschalten</button></div>
+    {{end}}
+  </form>
+</section>
+{{end}}
+{{end}}

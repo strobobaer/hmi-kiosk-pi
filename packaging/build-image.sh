@@ -64,7 +64,10 @@ key="$(cat "$pub")"
 ssh="${HMI_ENABLE_SSH:-0}"
 case "$ssh" in
 0) ;;
-1) [ -n "${HMI_SSH_PUBKEY:-}" ] || die "HMI_ENABLE_SSH=1 braucht HMI_SSH_PUBKEY (Anmeldung nur per Schlüssel)" ;;
+1)
+	[ "$PRODUCT_ID" != pdh-terminal ] || die "Beim PDH-Terminal wird SSH über die Admin-Seite mit dem dort gesetzten Passwort verwaltet; HMI_ENABLE_SSH nicht auf 1 setzen."
+	[ -n "${HMI_SSH_PUBKEY:-}" ] || die "HMI_ENABLE_SSH=1 braucht HMI_SSH_PUBKEY (Anmeldung nur per Schlüssel)"
+	;;
 *) die "HMI_ENABLE_SSH muss 0 oder 1 sein" ;;
 esac
 

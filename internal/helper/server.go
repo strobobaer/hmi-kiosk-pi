@@ -49,6 +49,9 @@ type Server struct {
 	// NTPConfPath ist die timesyncd-Datei, NTPStatePath der dauerhafte Wert auf /data.
 	NTPConfPath  string
 	NTPStatePath string
+	// SSHStatePath enthält, ob SSH am PDH-Terminal eingeschaltet ist.
+	SSHStatePath string
+	SSHAvailable bool
 	// HealthyMarker meldet, dass die gestartete Version gesund ist (Dienst schreibt ihre Version hinein).
 	HealthyMarker string
 	// ChromiumPolicyPath ist die Chromium-Richtlinie, WebOriginsStatePath die dauerhafte Liste der Web-Ursprünge.
@@ -80,6 +83,7 @@ func NewServer(socket string, allowedUID int, e Exec, bootCfg string, upd Update
 		SocketGID:           -1,
 		NTPConfPath:         "/etc/systemd/timesyncd.conf.d/hmi-kiosk.conf",
 		NTPStatePath:        "/data/system/ntp-server",
+		SSHStatePath:        "/data/system/ssh-enabled",
 		HealthyMarker:       "/run/hmi-kiosk/healthy",
 		ChromiumPolicyPath:  defaultPolicyPath,
 		WebOriginsStatePath: defaultWebOriginsSt,

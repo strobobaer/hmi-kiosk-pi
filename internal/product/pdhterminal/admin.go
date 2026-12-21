@@ -20,12 +20,19 @@ var pdhPage string
 //go:embed admin_card.html
 var cardPage string
 
+//go:embed admin_ssh.html
+var sshPage string
+
+//go:embed admin_terminal.html
+var terminalPage string
+
 const checkTimeout = 5 * time.Second
 
 // pdhView ist, was die Seite PDH anzeigt. Weder Code noch Geheimnis kommen darin vor.
 type pdhView struct {
 	URL, DeviceName, Extra, DefaultName string
 	AllowHTTP                           bool
+	ManualStart                         bool
 	Paired                              bool
 	User, Since                         string
 	State, StateClass                   string
@@ -47,9 +54,11 @@ func Admin(dataDir string, client Client, cards *card.Service) *web.AdminProduct
 			{Section: "pdh", Label: "PDH", Path: "/admin/pdh"},
 			{Section: "card", Label: "Kartenleser", Path: "/admin/card"},
 			{Section: "network", Label: "Netzwerk", Path: "/admin/network"},
+			{Section: "ssh", Label: "SSH", Path: "/admin/ssh"},
+			{Section: "terminal", Label: "Diagnose", Path: "/admin/terminal"},
 			{Section: "system", Label: "System", Path: "/admin/system"},
 		},
-		Pages: map[string]string{"pdh": pdhPage, "card": cardPage},
+		Pages: map[string]string{"pdh": pdhPage, "card": cardPage, "ssh": sshPage, "terminal": terminalPage},
 		Routes: []web.ProductRoute{
 			{Method: http.MethodGet, Path: "/admin/pdh", Handle: func(f web.AdminFrame, w http.ResponseWriter, r *http.Request) {
 				p.render(f, w, r, http.StatusOK, "", "", nil)
@@ -61,6 +70,10 @@ func Admin(dataDir string, client Client, cards *card.Service) *web.AdminProduct
 				p.renderCard(f, w, http.StatusOK, "", "", nil)
 			}},
 			{Method: http.MethodPost, Path: "/admin/card/settings", Handle: p.cardSave},
+			{Method: http.MethodGet, Path: "/admin/ssh", Handle: p.sshPage},
+			{Method: http.MethodPost, Path: "/admin/ssh/settings", Handle: p.sshSettings},
+			{Method: http.MethodGet, Path: "/admin/terminal", Handle: p.terminalPage},
+			{Method: http.MethodPost, Path: "/admin/terminal/diagnose", Handle: p.terminalDiagnose},
 		},
 	}
 }
@@ -86,6 +99,7 @@ func (p *adminProduct) render(f web.AdminFrame, w http.ResponseWriter, r *http.R
 	v := pdhView{
 		URL: shown.URL, AllowHTTP: shown.AllowHTTP, DeviceName: shown.DeviceName,
 		Extra: strings.Join(shown.ExtraOrigins, "\n"), DefaultName: defaultName(), Notice: notice,
+		ManualStart: shown.ManualStart,
 	}
 	dev, derr := LoadDevice(p.dataDir)
 	switch {
@@ -124,6 +138,12 @@ func (p *adminProduct) settings(f web.AdminFrame, w http.ResponseWriter, r *http
 		URL:        strings.TrimSpace(r.PostFormValue("url")),
 		AllowHTTP:  r.PostFormValue("allowHttp") != "",
 		DeviceName: strings.TrimSpace(r.PostFormValue("deviceName")),
+	}
+	if old, err := f.Load(); err == nil {
+		in.ManualStart = old.PDH.ManualStart
+	}
+	if r.PostFormValue("autoOpenPresent") == "1" {
+		in.ManualStart = r.PostFormValue("openPdhDirect") != "1"
 	}
 	for _, line := range strings.Split(r.PostFormValue("extraOrigins"), "\n") {
 		s := strings.TrimSpace(line)

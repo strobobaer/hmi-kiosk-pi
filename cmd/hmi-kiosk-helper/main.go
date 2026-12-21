@@ -10,14 +10,18 @@ package main
 import (
 	"context"
 	"flag"
+	"io"
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	"hmikiosk/internal/config"
 	"hmikiosk/internal/helper"
 	"hmikiosk/internal/release"
+	"hmikiosk/internal/secrets"
 	"hmikiosk/internal/update"
 )
 
@@ -41,6 +45,13 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "update-guard" {
 		guardMain(os.Args[2:])
 		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "ssh-boot" {
+		sshBootMain(os.Args[2:])
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "ssh-auth" {
+		os.Exit(sshAuthenticate(os.Stdin, os.Getenv("PAM_USER"), os.Getenv("PAM_SERVICE")))
 	}
 	serveMain()
 }
@@ -78,6 +89,7 @@ func serveMain() {
 	srv.NTPStatePath = *ntpState
 	srv.WebOriginsStatePath = *webOrigins
 	srv.LocalNetworkAccess = binary == release.PDHTerminal.Binary
+	srv.SSHAvailable = binary == release.PDHTerminal.Binary
 	srv.HealthyMarker = *marker
 	srv.ReapplyNTPOnStart = true
 	srv.ExecOut = out
@@ -93,6 +105,79 @@ func serveMain() {
 		log.Fatal(err)
 	}
 }
+
+func sshBootMain(args []string) {
+	fs := flag.NewFlagSet("ssh-boot", flag.ExitOnError)
+	state := fs.String("state", "/data/system/ssh-enabled", "Dauerhafter SSH-Status")
+	sysRoot := fs.String("system-root", "/", "Wurzel des Systems (für /etc/hmi-kiosk/product)")
+	fs.Parse(args)
+	binary, err := productBinary(*sysRoot)
+	if err != nil {
+		log.Fatalf("SSH-Start: %v", err)
+	}
+	if binary != release.PDHTerminal.Binary {
+		log.Fatal("SSH-Verwaltung ist für dieses Produkt nicht verfügbar")
+	}
+	e, err := helper.NewOSExec()
+	if err != nil {
+		log.Fatal(err)
+	}
+	srv := helper.NewServer("", 0, e, "", nil)
+	srv.SSHAvailable = true
+	srv.SSHStatePath = *state
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := srv.SSHBoot(ctx); err != nil {
+		log.Fatalf("SSH-Start: %v", err)
+	}
+}
+
+func sshAuthenticate(input io.Reader, user, service string) int {
+	binary, err := productBinary("/")
+	if err != nil || binary != release.PDHTerminal.Binary || user != "terminal" {
+		return 1
+	}
+	return verifySSHPassword(input, user, service, config.Open(defaultRoot), func() bool {
+		enabled, err := helper.SSHAccessEnabled(defaultSSHState)
+		return err == nil && enabled
+	})
+}
+
+func verifySSHPassword(input io.Reader, user, service string, store *config.Store, sshEnabled func() bool) int {
+	if user != "terminal" {
+		return 1
+	}
+	if service != "sshd" && service != "sudo" {
+		return 1
+	}
+	if service == "sshd" && (sshEnabled == nil || !sshEnabled()) {
+		return 1
+	}
+	password, err := io.ReadAll(io.LimitReader(input, 1025))
+	if err != nil || len(password) == 0 || len(password) > 1024 {
+		return 1
+	}
+	defer clear(password)
+	if password[len(password)-1] == '\n' {
+		password = password[:len(password)-1]
+		if len(password) > 0 && password[len(password)-1] == '\r' {
+			password = password[:len(password)-1]
+		}
+	}
+	if strings.ContainsRune(string(password), '\x00') {
+		return 1
+	}
+	cfg, _, err := store.Load()
+	if err != nil || cfg.Admin.PasswordHash == "" {
+		return 1
+	}
+	if secrets.CheckPassword(cfg.Admin.PasswordHash, string(password)) {
+		return 0
+	}
+	return 1
+}
+
+const defaultSSHState = "/data/system/ssh-enabled"
 
 func guardMain(args []string) {
 	fs := flag.NewFlagSet("update-guard", flag.ExitOnError)

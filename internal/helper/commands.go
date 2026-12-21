@@ -27,6 +27,8 @@ const (
 	CmdSetNTP         = "set-ntp"
 	CmdUpdateActivate = "update-activate"
 	CmdUpdateRollback = "update-rollback"
+	CmdSSHEnable      = "ssh-enable"
+	CmdSSHDisable     = "ssh-disable"
 )
 
 const (
@@ -80,6 +82,8 @@ var commands = map[string]command{
 	CmdSetNTP:         {takesArg: true, run: (*Server).setNTP},
 	CmdUpdateActivate: {takesArg: true, run: (*Server).updateActivate},
 	CmdUpdateRollback: {run: (*Server).updateRollback},
+	CmdSSHEnable:      {run: (*Server).sshEnable},
+	CmdSSHDisable:     {run: (*Server).sshDisable},
 	CmdBackupUSB:      {takesArg: true, run: (*Server).backupUSB},
 	CmdNetApply:       {takesArg: true, run: (*Server).netApply},
 	CmdNetConfirm:     {runData: (*Server).netConfirm},
@@ -99,6 +103,9 @@ func (s *Server) DispatchData(ctx context.Context, cmd, arg string) (any, error)
 	c, ok := commands[cmd]
 	if !ok {
 		return nil, errors.New("Unbekannter Befehl")
+	}
+	if (cmd == CmdSSHEnable || cmd == CmdSSHDisable) && !s.SSHAvailable {
+		return nil, errors.New("SSH-Verwaltung ist für dieses Produkt nicht verfügbar")
 	}
 	if !c.takesArg && arg != "" {
 		return nil, errors.New("Dieser Befehl nimmt keinen Wert an")

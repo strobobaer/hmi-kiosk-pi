@@ -33,6 +33,29 @@ usermod -L hmikiosk
 usermod -L "${FIRST_USER_NAME}"
 EOF
 
+# PDH-Terminal: SSH bleibt aus, bis es in der Admin-Seite eingeschaltet wird. Die PAM-
+# Authentifizierung prüft direkt das dort gespeicherte Passwort; das lokale Zufallspasswort
+# ist nicht bekannt und wird nie für die Anmeldung verwendet.
+if [ "${HMI_PRODUCT_ID}" = pdh-terminal ]; then
+	on_chroot <<'EOF'
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server
+if ! id -u terminal >/dev/null 2>&1; then
+	useradd -m -U -G sudo -s /bin/bash -c "PDH-Terminal SSH" terminal
+fi
+password="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+printf 'terminal:%s\n' "$password" | chpasswd
+unset password
+EOF
+	install -m 440 -o root -g root "${FS}/etc/sudoers.d/terminal" "${R}/etc/sudoers.d/terminal"
+	install -m 644 -o root -g root "${FS}/etc/pam.d/sshd" "${R}/etc/pam.d/sshd"
+	install -m 644 -o root -g root "${FS}/etc/pam.d/sudo" "${R}/etc/pam.d/sudo"
+	install -d -m 755 "${R}/etc/ssh/sshd_config.d"
+	install -m 644 -o root -g root "${FS}/etc/ssh/sshd_config.d/00-pdh-terminal.conf" "${R}/etc/ssh/sshd_config.d/00-pdh-terminal.conf"
+	install -m 644 -o root -g root "${FS}/etc/systemd/system/hmi-kiosk-ssh.service" "${R}/etc/systemd/system/hmi-kiosk-ssh.service"
+	# Hostkeys dürfen nicht identisch aus einem Abbild auf mehreren Geräten stammen.
+	rm -f "${R}"/etc/ssh/ssh_host_*
+fi
+
 # Pakete, die nicht ins Abbild dürfen (Schlüsselbund, automatische Updates, cloud-init mit growpart).
 on_chroot <<'EOF'
 for p in remmina-plugin-secret gnome-keyring unattended-upgrades cloud-init rpi-cloud-init-mods; do
@@ -140,6 +163,9 @@ set -e
 systemctl enable hmi-kiosk.service hmi-kiosk-helper.service hmi-kiosk-session.service \
 	hmi-kiosk-update-guard.service hmi-kiosk-firstboot.service hmi-kiosk-firstboot-data.service \
 	hmi-kiosk-grow-data.service hmi-kiosk-identity.service hmi-kiosk-network.service
+if [ "${HMI_PRODUCT_ID}" = pdh-terminal ]; then
+	systemctl enable hmi-kiosk-ssh.service
+fi
 # tty1 gehört der Kiosk-Sitzung.
 systemctl disable getty@tty1.service || true
 systemctl mask getty@tty1.service
@@ -150,7 +176,9 @@ if [ -e /usr/lib/systemd/system/rpi-resize.service ] || [ -e /lib/systemd/system
 	systemctl disable rpi-resize.service || true
 fi
 systemctl mask rpi-resize.service
-if [ "${HMI_ENABLE_SSH}" = 1 ]; then
+if [ "${HMI_PRODUCT_ID}" = pdh-terminal ]; then
+	systemctl disable ssh.service || true
+elif [ "${HMI_ENABLE_SSH}" = 1 ]; then
 	systemctl enable ssh
 else
 	systemctl disable ssh || true

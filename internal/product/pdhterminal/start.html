@@ -11,9 +11,9 @@ button{font-size:40px;padding:24px 48px;margin-top:32px;min-height:96px;border:0
 </style></head><body>
 {{if .Form}}<form method="post" action="{{.Action}}">
 <input type="hidden" name="secret" value="{{.Secret}}">
-<p>Anmeldung bei PDH …</p>
-<button type="submit">Anmelden</button>
+{{if .AutoSubmit}}<p>Anmeldung bei PDH …</p>{{else}}<p>Bereit zur Anmeldung bei PDH.</p>{{end}}
+<button type="submit">Bei PDH anmelden</button>
 </form>
-<script>document.forms[0].submit();</script>
+{{if .AutoSubmit}}<script>document.forms[0].submit();</script>{{end}}
 {{else}}<p>{{.Message}}</p>{{end}}
 </body></html>

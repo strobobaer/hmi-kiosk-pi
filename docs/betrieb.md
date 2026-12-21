@@ -300,12 +300,124 @@ Bei defekter Karte:
 
 ### SSH
 
+#### PDH-Terminal
+
+SSH ist im PDH-Terminal **standardmäßig aus**. In der Admin-Seite unter **SSH** lässt es sich einschalten. Die Anmeldung lautet Benutzer `terminal`, Passwort ist das aktuelle Admin-Passwort. Das Konto darf mit demselben Passwort `sudo` verwenden; damit ist voller Systemzugriff möglich. Root-Anmeldung, Schlüsselanmeldung und andere Konten sind über SSH gesperrt. Fehlversuche werden nach fünf Anläufen für fünf Minuten gesperrt.
+
+SSH lässt sich nur einschalten, wenn die Admin-Seite bereits eingerichtet ist. Nach einem Neustart wird der Schalter aus `/data` wiederhergestellt. Host-Schlüssel werden pro Gerät beim ersten SSH-Start erzeugt und liegen nicht im Abbild.
+
+SSH nur in einem vertrauenswürdigen Netz einschalten und TCP-Port 22 **nicht aus dem Internet freigeben**. Ausschalten: Admin-Seite → **SSH** → **SSH ausschalten**.
+
+Die Admin-Seite **Diagnose** bietet nur eine feste Auswahl lesender Abfragen (Dienststatus, Netzwerkadressen, Speicherplatz und Laufzeit). Sie nimmt keine frei eingegebenen Shell-Befehle entgegen.
+
+Diese Funktion benötigt Systemstand 2 und kommt deshalb mit einem **neuen PDH-Terminal-Abbild/Systemupdate**. Ein normales Programmupdate kann OpenSSH, PAM und die Systemdienste nicht nachinstallieren. Programmupdates, die Systemstand 2 verlangen, erst nach Installation dieses Abbilds einspielen.
+
+#### Abbild 0.6.0 erstellen
+
+Der Abbild-Bau benötigt Linux mit Docker, binfmt/arm64-Unterstützung, Git und Internetzugriff. Der Build läuft privilegiert und kann lange dauern.
+
+1. Repository öffnen:
+
+   ```bash
+   cd /root/copilot-worktrees/hmi-kiosk-pi
+   git switch feat/hmi-kiosk
+   git pull --ff-only
+   ```
+
+2. Prüfen, ob Docker läuft:
+
+   ```bash
+   docker info
+   docker run --rm --privileged alpine uname -m
+   ```
+
+   `docker info` muss Serverdaten anzeigen. Das letzte Kommando muss `aarch64` oder `x86_64` ausgeben; bei fehlender arm64-Ausführung wird der Build abgebrochen.
+
+   Läuft Docker nicht, auf Linux als Dienst starten:
+
+   ```bash
+   sudo systemctl start docker
+   sudo systemctl enable docker
+   sudo usermod -aG docker "$USER"
+   newgrp docker
+   docker info
+   ```
+
+3. Den öffentlichen Release-Key erzeugen. Beim ersten Bau wird automatisch ein neues Signierschlüsselpaar angelegt:
+
+   ```bash
+   mkdir -p .secrets
+   bash scripts/dgo run ./cmd/hmi-kiosk-pack keygen -out .secrets
+   chmod 600 .secrets/release.key
+   chmod 644 .secrets/release.pub
+   cat .secrets/release.pub
+   ```
+
+   `.secrets/release.key` ist privat und darf nie ins Repository, in Abbildsicherungen, Chats oder Commits gelangen. `.secrets/release.pub` ist der öffentliche Key und wird vom Abbild-Bau geprüft. Die Datei darf nicht mit Windows-Zeilenende geschrieben sein.
+
+4. Vor dem Bau die genauen Release-Werte prüfen:
+
+   ```bash
+   test "$(wc -c < .secrets/release.pub)" -eq 65
+   grep -Eq '^[0-9a-f]{64}$' .secrets/release.pub
+   git diff --check
+   bash packaging/test-products.sh
+   ```
+
+   Alle Prüfungen müssen `OK` melden. Bei einem bestehenden oder aktualisierten Signierschlüssel darf dieser Schritt nicht mit `keygen` wiederholt werden.
+
+5. Das PDH-Systemabbild 0.6.0 bauen:
+
+   ```bash
+   VERSION=0.6.0 PRODUCT=pdh-terminal make image
+   ```
+
+   Der Bau benötigt Internetzugriff und dauert im arm64-Emulationscontainer deutlich länger als ein Programm-Bau. Das Skript baut die ARM64-Programme, pi-gen, prüft die fertige Abbilddatei und komprimiert sie.
+
+6. Nach dem Bau die Ergebnisse prüfen:
+
+   ```bash
+   ls -lh dist/pdh-terminal-0.6.0.img.xz \
+     dist/pdh-terminal-0.6.0.img.xz.sha256 \
+     dist/pdh-terminal-0.6.0-pakete.txt \
+     dist/pdh-terminal-0.6.0-build.log
+   sha256sum -c dist/pdh-terminal-0.6.0.img.xz.sha256
+   tail -n 20 dist/pdh-terminal-0.6.0-build.log
+   ```
+
+   `sha256sum -c` muss `OK` melden. Die Datei muss vor dem Schreiben an den USB-Arbeitsrechner kopiert werden.
+
+7. Das Abbild mit einem Linux-Rechner kopieren und kontrollieren:
+
+   ```bash
+   cd /pfad/zum/repository/dist
+   sha256sum pdh-terminal-0.6.0.img.xz
+   cat pdh-terminal-0.6.0.img.xz.sha256
+   ```
+
+   Beide SHA-256-Werte müssen exakt übereinstimmen.
+
+8. Das Abbild mit dem Raspberry Pi Imager auf eine SD-Karte schreiben:
+
+   - Datei `pdh-terminal-0.6.0.img.xz` wählen.
+   - „Eigenes Image“ bzw. die lokale `.img.xz`-Datei wählen.
+   - Die Ziel-SD-Karte auswählen.
+   - Keine SSH-Option, keinen Hostnamen und keine Benutzeranmeldung im Imager vorbelegen.
+   - Keine WLAN-Konfiguration und keine OS-Anpassungen übernehmen.
+   - Mit „Schreiben“ beginnen und auf „Verifiziert“/„Fertig“ warten.
+
+   Das Abbild enthält SSH standardmäßig aus. Nach der Ersteinrichtung wird SSH erst in der externen oder lokalen Admin-Seite unter **SSH** eingeschaltet.
+
+Ein normales Programm-Release-Paket wird mit `VERSION=0.6.0 PRODUCT=pdh-terminal make release` erzeugt. Dieses Paket enthält keinen neuen Systemdienst oder keine OpenSSH-/PAM-Konfiguration und darf daher nicht als Ersatz für dieses Systemabbild verwendet werden.
+
+#### HMI-Kiosk
+
 SSH ist im Abbild **standardmäßig aus**. Alle Konten sind gesperrt, es gibt auch keine Anmeldung an der Konsole. Eine Eingabeaufforderung auf dem Gerät gibt es nur mit einem Abbild, das mit SSH gebaut wurde.
 
 So baut man ein Abbild mit SSH:
 
 1. Den öffentlichen SSH-Schlüssel des Wartungsrechners bereithalten, zum Beispiel aus `~/.ssh/id_ed25519.pub`.
-2. Bauen:
+2. Bauen (nur HMI-Kiosk; beim PDH-Terminal wird SSH über die Admin-Seite verwaltet):
 
    ```
    VERSION=1.0.0 HMI_ENABLE_SSH=1 HMI_SSH_PUBKEY="$(cat ~/.ssh/id_ed25519.pub)" packaging/build-image.sh
@@ -316,7 +428,7 @@ So baut man ein Abbild mit SSH:
 5. Die SSH-Host-Schlüssel werden wegen des Schreibschutzes bei jedem Start neu erzeugt. Der SSH-Client meldet deshalb nach jedem Neustart einen geänderten Host-Schlüssel.
 6. Ob `hmiadmin` per `sudo` Rechte bekommt, ist bei diesem Abbild nicht geprüft.
 
-Dieses Abbild ist ein anderes als das ohne SSH. Ob SSH in der Anlage erlaubt ist, ist eine Entscheidung der Anlage (Inbetriebnahme, Abschnitt 12). Eine Datei `ssh` auf der Boot-Partition schaltet SSH ebenfalls ein, hilft aber ohne Schlüssel nicht bei der Anmeldung.
+Dieses HMI-Kiosk-Abbild ist ein anderes als das ohne SSH. Ob SSH in der Anlage erlaubt ist, ist eine Entscheidung der Anlage (Inbetriebnahme, Abschnitt 12). Eine Datei `ssh` auf der Boot-Partition schaltet SSH ebenfalls ein, hilft aber ohne Schlüssel nicht bei der Anmeldung.
 
 ### Admin-Seite am Terminal
 

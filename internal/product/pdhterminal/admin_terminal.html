@@ -1,0 +1,31 @@
+{{define "content"}}
+{{with .Body}}
+<section class="panel stack">
+  <h2>Feste Diagnosebefehle</h2>
+  <p>Hier können keine eigenen Shell-Befehle eingegeben werden. Die Auswahl führt nur lesende Systemabfragen aus.</p>
+  <div class="actions">
+    <form method="post" action="/admin/terminal/diagnose">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="action" value="health">
+      <button type="submit" class="btn">Dienststatus</button>
+    </form>
+    <form method="post" action="/admin/terminal/diagnose">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="action" value="network">
+      <button type="submit" class="btn">Netzwerk</button>
+    </form>
+    <form method="post" action="/admin/terminal/diagnose">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="action" value="storage">
+      <button type="submit" class="btn">Speicherplatz</button>
+    </form>
+    <form method="post" action="/admin/terminal/diagnose">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="action" value="uptime">
+      <button type="submit" class="btn">Laufzeit</button>
+    </form>
+  </div>
+  {{if .Output}}<pre class="output" aria-live="polite">{{.Output}}</pre>{{end}}
+</section>
+{{end}}
+{{end}}

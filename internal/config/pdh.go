@@ -10,6 +10,8 @@ import (
 type PDHCfg struct {
 	// URL ist der Ursprung des PDH-Servers (Schema, Rechner, optional Port; kein Pfad).
 	URL string `json:"url,omitempty"`
+	// ManualStart wartet auf der lokalen Startseite auf eine Bestätigung, statt automatisch bei PDH anzumelden.
+	ManualStart bool `json:"manualStart,omitempty"`
 	// AllowHTTP erlaubt http:// statt https:// (nur für Tests im lokalen Netz).
 	AllowHTTP bool `json:"allowHttp,omitempty"`
 	// DeviceName ist der Name, unter dem sich das Terminal beim PDH-Server meldet.

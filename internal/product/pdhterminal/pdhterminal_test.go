@@ -203,6 +203,10 @@ type adminEnv struct {
 const adminPassword = "Passwort-fuer-Tests-1"
 
 func newAdminEnv(t *testing.T, client Client) *adminEnv {
+	return newAdminEnvWithHelper(t, client, nopHelper{})
+}
+
+func newAdminEnvWithHelper(t *testing.T, client Client, helper web.HelperAPI) *adminEnv {
 	t.Helper()
 	dir := t.TempDir()
 	box, err := secrets.OpenBox(filepath.Join(dir, "secrets.key"), false)
@@ -223,7 +227,7 @@ func newAdminEnv(t *testing.T, client Client) *adminEnv {
 	cards := card.NewService(card.NewHub(time.Now), nil)
 	t.Cleanup(cards.Close)
 	h := web.NewAdmin(web.AdminDeps{
-		Store: store, Box: box, Apply: func(config.Config) {}, Helper: nopHelper{},
+		Store: store, Box: box, Apply: func(config.Config) {}, Helper: helper,
 		Status:  func() web.SystemStatus { return web.SystemStatus{} },
 		KeyFile: filepath.Join(dir, "secrets.key"), TLSDir: t.TempDir(), LogDir: t.TempDir(),
 		Product: Admin(dir, client, cards),
@@ -308,7 +312,7 @@ func TestAdminPages(t *testing.T) {
 	if r.Code != http.StatusOK {
 		t.Fatalf("/admin/pdh: %d", r.Code)
 	}
-	for _, s := range []string{"nicht gekoppelt", ">PDH</a>", ">Kartenleser</a>", ">Netzwerk</a>", ">System</a>", "PDH-Terminal"} {
+	for _, s := range []string{"nicht gekoppelt", ">PDH</a>", ">Kartenleser</a>", ">Netzwerk</a>", ">SSH</a>", ">Diagnose</a>", ">System</a>", "PDH-Terminal"} {
 		if !strings.Contains(r.Body.String(), s) {
 			t.Errorf("/admin/pdh ohne %q", s)
 		}
@@ -388,6 +392,103 @@ func TestAdminPages(t *testing.T) {
 	// Ohne CSRF abgelehnt
 	if r := e.do(formReq("/admin/pdh/unpair", url.Values{})); r.Code != http.StatusForbidden {
 		t.Errorf("ohne CSRF: %d", r.Code)
+	}
+}
+
+type sshTestHelper struct {
+	path  string
+	calls []string
+	err   error
+}
+
+func (h *sshTestHelper) Call(_ context.Context, cmd, arg string) error {
+	h.calls = append(h.calls, cmd+" "+arg)
+	if h.err != nil {
+		return h.err
+	}
+	if cmd == "ssh-enable" || cmd == "ssh-disable" {
+		if err := os.MkdirAll(filepath.Dir(h.path), 0o755); err != nil {
+			return err
+		}
+		value := "0\n"
+		if cmd == "ssh-enable" {
+			value = "1\n"
+		}
+		return os.WriteFile(h.path, []byte(value), 0o644)
+	}
+	return nil
+}
+
+func TestAdminSSHManagement(t *testing.T) {
+	p := newFakePDH(t)
+	h := &sshTestHelper{}
+	e := newAdminEnvWithHelper(t, p.client(), h)
+	h.path = filepath.Join(e.dir, "system", sshEnabledFile)
+
+	r := e.get("/admin/ssh")
+	if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), "Status: ausgeschaltet") {
+		t.Fatalf("SSH-Startstatus: %d %s", r.Code, r.Body.String())
+	}
+	if !strings.Contains(r.Body.String(), "Benutzername: <code>terminal</code>") || !strings.Contains(r.Body.String(), "Admin-Seite eingestellte Passwort") {
+		t.Fatalf("Anmeldehinweis fehlt: %s", r.Body.String())
+	}
+	r = e.post("/admin/ssh/settings", url.Values{"enabled": {"1"}})
+	if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), "Status: <strong>eingeschaltet</strong>") || !strings.Contains(r.Body.String(), "SSH eingeschaltet") {
+		t.Fatalf("SSH einschalten: %d %s", r.Code, r.Body.String())
+	}
+	r = e.post("/admin/ssh/settings", url.Values{"enabled": {"0"}})
+	if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), "Status: ausgeschaltet") {
+		t.Fatalf("SSH ausschalten: %d %s", r.Code, r.Body.String())
+	}
+	if !strings.Contains(strings.Join(h.calls, ","), "ssh-enable ,ssh-disable ") {
+		t.Errorf("Helferaufrufe: %v", h.calls)
+	}
+}
+
+func TestAdminPDHDirectOpenSetting(t *testing.T) {
+	p := newFakePDH(t)
+	e := newAdminEnv(t, p.client())
+	if body := e.get("/admin/pdh").Body.String(); !strings.Contains(body, `name="openPdhDirect" value="1" checked`) {
+		t.Fatalf("direkter PDH-Start ist nicht vorausgewählt: %s", body)
+	}
+	r := e.post("/admin/pdh/settings", url.Values{
+		"autoOpenPresent": {"1"},
+		"url":             {p.hostURL()},
+	})
+	if r.Code != http.StatusOK {
+		t.Fatalf("manuellen Start speichern: %d %s", r.Code, r.Body.String())
+	}
+	cfg, _, err := e.store.Load()
+	if err != nil || !cfg.PDH.ManualStart {
+		t.Fatalf("manueller Start nicht gespeichert: %+v %v", cfg.PDH, err)
+	}
+	if body := e.get("/admin/pdh").Body.String(); strings.Contains(body, `name="openPdhDirect" value="1" checked`) {
+		t.Fatalf("manueller Start wird nicht angezeigt: %s", body)
+	}
+	r = e.post("/admin/pdh/settings", url.Values{
+		"autoOpenPresent": {"1"},
+		"openPdhDirect":   {"1"},
+		"url":             {p.hostURL()},
+	})
+	if r.Code != http.StatusOK {
+		t.Fatalf("direkten Start speichern: %d %s", r.Code, r.Body.String())
+	}
+	cfg, _, err = e.store.Load()
+	if err != nil || cfg.PDH.ManualStart {
+		t.Fatalf("direkter Start nicht gespeichert: %+v %v", cfg.PDH, err)
+	}
+}
+
+func TestAdminDiagnosticsRejectArbitraryCommands(t *testing.T) {
+	p := newFakePDH(t)
+	e := newAdminEnv(t, p.client())
+	r := e.post("/admin/terminal/diagnose", url.Values{"action": {"id"}})
+	if r.Code != http.StatusBadRequest || !strings.Contains(r.Body.String(), "Diese Diagnose ist nicht verfügbar") {
+		t.Fatalf("freie Eingabe akzeptiert: %d %s", r.Code, r.Body.String())
+	}
+	page := e.get("/admin/terminal").Body.String()
+	if !strings.Contains(page, "Feste Diagnosebefehle") || strings.Contains(page, `name="command"`) {
+		t.Fatalf("Diagnose-Seite enthält keine feste Auswahl oder ein Befehlsfeld: %s", page)
 	}
 }
 

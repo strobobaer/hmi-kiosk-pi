@@ -23,6 +23,8 @@
       <input type="text" name="url" value="{{.URL}}" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://pdh.firma.de">
     </label>
     <label class="check"><input type="checkbox" name="allowHttp" value="1"{{if .AllowHTTP}} checked{{end}}> Unverschlüsselt (http://) erlauben</label>
+    <input type="hidden" name="autoOpenPresent" value="1">
+    <label class="check"><input type="checkbox" name="openPdhDirect" value="1"{{if not .ManualStart}} checked{{end}}> Bei Start und Rückkehr automatisch direkt bei PDH anmelden</label>
     <label>Gerätename
       <input type="text" name="deviceName" value="{{.DeviceName}}" autocapitalize="off" spellcheck="false" placeholder="{{.DefaultName}}">
     </label>
@@ -30,6 +32,7 @@
       <textarea name="extraOrigins" rows="3" autocapitalize="off" spellcheck="false" placeholder="https://cdn.firma.de">{{.Extra}}</textarea>
     </label>
     <p class="hint">Nur die Adresse ohne Pfad. Ändert sich die PDH-Adresse, wird die Kopplung entfernt und muss neu hergestellt werden. Zusätzliche Adressen darf die Webansicht ebenfalls laden.</p>
+    <p class="hint">Bei ausgeschalteter Option wartet die lokale Startseite auf „Bei PDH anmelden“. Bei eingeschalteter Option wird die Anmeldung automatisch abgeschickt.</p>
     <div class="actions"><button type="submit" class="btn primary">Speichern</button></div>
   </form>
 </section>

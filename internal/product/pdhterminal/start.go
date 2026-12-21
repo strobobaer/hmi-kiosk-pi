@@ -17,11 +17,12 @@ var startPage string
 var startTmpl = template.Must(template.New("start").Parse(startPage))
 
 type startView struct {
-	Form    bool
-	Action  string
-	Secret  string
-	Message string
-	Refresh int
+	Form       bool
+	AutoSubmit bool
+	Action     string
+	Secret     string
+	Message    string
+	Refresh    int
 }
 
 const (
@@ -80,7 +81,7 @@ func serveStart(w http.ResponseWriter, r *http.Request, dataDir string, p config
 		cancel()
 		switch state {
 		case StateOK:
-			v = startView{Form: true, Action: p.URL + "/terminal/geraet", Secret: d.Secret}
+			v = startView{Form: true, AutoSubmit: !p.ManualStart, Action: p.URL + "/terminal/geraet", Secret: d.Secret}
 			csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action " + p.URL
 		case StateRevoked:
 			v = startView{Message: msgRevoked, Refresh: 60}

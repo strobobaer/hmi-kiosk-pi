@@ -58,6 +58,10 @@ hmi-kiosk | pdh-terminal) bin=$product ;;
 	exit 2
 	;;
 esac
+if [ "$product" = pdh-terminal ]; then
+	UNITS="$UNITS hmi-kiosk-ssh.service"
+	REQUIRED_PACKAGES="$REQUIRED_PACKAGES openssh-server"
+fi
 if [ $# -ne 1 ]; then
 	echo "Kein Abbild angegeben." >&2
 	usage
@@ -316,6 +320,36 @@ for g in input video render; do
 done
 grep -Eq '^hmikiosk:[!*]' "$R/etc/shadow" || msg="$msg; Passwort nicht gesperrt"
 if [ -z "$msg" ]; then ok benutzer "hmikiosk UID $uid, Gruppen input video render, ohne Passwort"; else bad benutzer "${msg#; }"; fi
+
+if [ "$product" = pdh-terminal ]; then
+	msg=""
+	terminal_user=$(grep '^terminal:' "$R/etc/passwd" || true)
+	terminal_hash=$(grep '^terminal:' "$R/etc/shadow" | cut -d: -f2)
+	[ -n "$terminal_user" ] || msg="Benutzer terminal fehlt"
+	[ -n "$terminal_hash" ] && [ "${terminal_hash#\!}" = "$terminal_hash" ] && [ "${terminal_hash#\*}" = "$terminal_hash" ] ||
+		msg="$msg; Konto terminal ist gesperrt oder hat kein aktives Passwort"
+	grep -Eq '^sudo:[^:]*:[0-9]+:([^,]*,)*terminal(,|$)' "$R/etc/group" || msg="$msg; terminal nicht in Gruppe sudo"
+	if [ -z "$msg" ]; then ok ssh-benutzer "terminal vorhanden, Passwort über Admin-Konfiguration"; else bad ssh-benutzer "${msg#; }"; fi
+	msg=""
+	[ -f "$R/etc/ssh/sshd_config.d/00-pdh-terminal.conf" ] || msg="SSH-Härtungskonfiguration fehlt"
+	grep -qx 'AllowUsers terminal' "$R/etc/ssh/sshd_config.d/00-pdh-terminal.conf" || msg="$msg; AllowUsers terminal fehlt"
+	grep -qx 'AuthenticationMethods password' "$R/etc/ssh/sshd_config.d/00-pdh-terminal.conf" || msg="$msg; Passwortauthentifizierung fehlt"
+	grep -qx 'PubkeyAuthentication no' "$R/etc/ssh/sshd_config.d/00-pdh-terminal.conf" || msg="$msg; Schlüsselanmeldung nicht gesperrt"
+	grep -qx 'PermitRootLogin no' "$R/etc/ssh/sshd_config.d/00-pdh-terminal.conf" || msg="$msg; Root-Anmeldung nicht gesperrt"
+	[ -f "$R/etc/pam.d/sshd" ] && [ -f "$R/etc/pam.d/sudo" ] || msg="$msg; PAM-Konfiguration fehlt"
+	grep -Fq 'pam_exec.so expose_authtok /usr/local/bin/hmi-kiosk-helper ssh-auth' "$R/etc/pam.d/sshd" ||
+		msg="$msg; sshd prüft nicht das Admin-Passwort"
+	grep -Fq 'pam_exec.so expose_authtok /usr/local/bin/hmi-kiosk-helper ssh-auth' "$R/etc/pam.d/sudo" ||
+		msg="$msg; sudo prüft nicht das Admin-Passwort"
+	[ "$(stat -c %u:%g:%a "$R/etc/sudoers.d/terminal" 2>/dev/null || true)" = 0:0:440 ] || msg="$msg; sudoers-Regel fehlt oder ist unsicher"
+	[ ! -e "$R/data/system/ssh-enabled" ] || msg="$msg; SSH ist im Abbild nicht standardmäßig aus"
+	if [ -z "$msg" ]; then ok ssh-sicherheit "nur terminal, PAM-Passwort, Root und Schlüsselanmeldung gesperrt, standardmäßig aus"; else bad ssh-sicherheit "$msg"; fi
+	msg=""
+	for key in "$R"/etc/ssh/ssh_host_*; do
+		[ ! -e "$key" ] || msg="$msg; gemeinsamer SSH-Hostkey im Abbild"
+	done
+	if [ -z "$msg" ]; then ok ssh-hostkeys "keine geräteübergreifenden Hostkeys im Abbild"; else bad ssh-hostkeys "$msg"; fi
+fi
 
 # I²C für den Kartenleser (nur PDH-Terminal)
 # shellcheck source=packaging/image/verify-i2c.sh
