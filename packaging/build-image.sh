@@ -98,6 +98,24 @@ git -C "$pg" -c core.autocrlf=false checkout --quiet --force "$PI_GEN_COMMIT"
 git -C "$pg" clean -fdxq
 [ "$(git -C "$pg" rev-parse HEAD)" = "$PI_GEN_COMMIT" ] || die "pi-gen steht nicht auf $PI_GEN_COMMIT"
 if grep -lq $'\r' "$pg/build.sh"; then die "pi-gen mit CRLF ausgecheckt"; fi
+sed -i 's|https://archive.raspberrypi.com/debian/|http://archive.raspberrypi.com/debian/|' \
+	"$pg/stage0/00-configure-apt/files/raspi.sources"
+sed -i 's|https://deb.debian.org/debian-security/|http://deb.debian.org/debian-security/|' \
+	"$pg/stage0/00-configure-apt/files/debian.sources"
+apt_config="$pg/stage0/00-configure-apt/files/99-apt-retry"
+cat >"$apt_config" <<'EOF'
+Acquire::Retries "10";
+Acquire::http::Pipeline-Depth "0";
+Acquire::By-Hash "false";
+EOF
+awk 'BEGIN { inserted=0 }
+/^if \[ -n "\$APT_PROXY" \]; then$/ && inserted==0 {
+	print "install -m 644 files/99-apt-retry \"${ROOTFS_DIR}/etc/apt/apt.conf.d/\""
+	inserted=1
+}
+{ print }
+' "$pg/stage0/00-configure-apt/00-run.sh" >"$pg/stage0/00-configure-apt/00-run.sh.tmp"
+mv "$pg/stage0/00-configure-apt/00-run.sh.tmp" "$pg/stage0/00-configure-apt/00-run.sh"
 
 # Stufe stage2 erzeugt kein eigenes Abbild, cloud-init entfällt (würde die Wurzel vergrößern).
 touch "$pg/stage2/SKIP_IMAGES" "$pg/stage2/04-cloud-init/SKIP"

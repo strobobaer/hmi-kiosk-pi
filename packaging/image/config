@@ -3,6 +3,7 @@
 # FIRST_USER_PASS als verworfener Zufallswert) und übergibt die Datei an build-docker.sh.
 IMG_NAME=hmi-kiosk
 RELEASE=trixie
+APT_MIRROR=https://deb.debian.org/debian
 # Nur die Lite-Stufen und unsere Stufe, keine Desktop-Stufen.
 STAGE_LIST="stage0 stage1 stage2 stage-hmi"
 DEPLOY_COMPRESSION=none
